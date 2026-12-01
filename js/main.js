@@ -9,6 +9,65 @@ let renderTimer;
 let loadingResolution;
 let spineData;
 
+// Timing and mix values from the game lobby SpineClip.
+const idleAnimation = {
+	track: 5,
+	minDelay: 45,
+	maxDelay: 50,
+	mixIn: 0.3,
+	mixOut: 0.4,
+	blocksInteraction: true
+};
+
+let idleAnimationEnabled = true;
+
+function isIdleAnimationBlocking() {
+	return idleAnimationEnabled && idleAnimation.blocksInteraction && spineData?.idleVariationPlaying;
+}
+
+function updateIdleAnimation(state, skeleton, delta) {
+	const { track, minDelay, maxDelay, mixIn, mixOut } = idleAnimation;
+	const current = state.getCurrent(track);
+	const active = current?.animation.name === 'Idle_01_R' || current?.next?.animation.name === 'Idle_01_R';
+
+	if (!idleAnimationEnabled || state.getCurrent(0)?.animation.name !== 'Idle_01') {
+		if (active) state.setEmptyAnimation(track, mixOut);
+		spineData.idleVariationPlaying = false;
+		spineData.idleVariationWait = undefined;
+		return;
+	}
+
+	if (active) return;
+
+	const randomDelay = () => minDelay + Math.random() * (maxDelay - minDelay);
+	if (spineData.idleVariationPlaying) {
+		spineData.idleVariationPlaying = false;
+		spineData.idleVariationWait = randomDelay();
+		return;
+	}
+
+	if (spineData.idleVariationWait === undefined) {
+		if (!skeleton.data.findAnimation('Idle_01_R')) return;
+		spineData.idleVariationWait = randomDelay();
+	} else {
+		spineData.idleVariationWait -= delta;
+	}
+
+	if (spineData.idleVariationWait > 0) return;
+
+	if (!acceptingClick || currentTracks.length || mouseSelect !== -1) {
+		spineData.idleVariationWait = randomDelay();
+		return;
+	}
+
+	// The game queues one pass on its own track, 0.01 seconds after an empty entry.
+	state.setEmptyAnimation(track, 0);
+	const entry = state.addAnimation(track, 'Idle_01_R', false, 0.01);
+	entry.mixDuration = mixIn;
+	state.addEmptyAnimation(track, mixOut, entry.animationEnd);
+	spineData.idleVariationPlaying = true;
+}
+
 let customScale = 1;
 let positionX = 0;
 let positionY = 0;
@@ -534,6 +593,7 @@ function init() {
 			updateSubtitleLanguage();
 		},
 		applyUserProperties: (props) => {
+			if (props.idleanimation) idleAnimationEnabled = props.idleanimation.value;
 			if (props.schemecolor) {
 				bufferColor = props.schemecolor.value.split(" ");
 			}
@@ -640,10 +700,6 @@ function init() {
 	});
 }
 
-let introAudioIsPlaying = false;
-let introAudioTracks = [];
-let introTimeouts = [];
-
 // Function to reload the model with a new resolution
 function reloadModel() {
 	if (!assetManager || modelFrame) return;
@@ -663,18 +719,6 @@ function reloadModel() {
 		bgm = null;
 	}
 	
-	// Stop all intro audio and clear related timeouts
-	introAudioIsPlaying = false;
-	
-	// Stop and clear all intro audio tracks
-	introAudioTracks.forEach(track => {
-		if (track && !track.paused) {
-			track.pause();
-			track.currentTime = 0;
-		}
-	});
-	introAudioTracks = [];
-	
 	// Stop and clear all voiceline audio tracks
 	currentTracks.forEach(({ track }) => {
 		if (track && !track.paused) {
@@ -683,11 +727,6 @@ function reloadModel() {
 		}
 	});
 	currentTracks = [];
-	
-	// Clear all intro timeouts
-	introTimeouts.forEach(timeout => clearTimeout(timeout));
-	introTimeouts = [];
-	
 	
 	// Hide dialog box
 	if (textbox) {
@@ -738,7 +777,7 @@ function interactionLoad() {
 	if (!modelMouseHandlersBound) {
 		modelMouseHandlersBound = true;
 		downaction = canvas.addEventListener('mousedown', function (event) {
-			if (!acceptingClick) {
+			if (!acceptingClick || isIdleAnimationBlocking()) {
 				return;
 			}
 			acceptingClick = false;
@@ -772,14 +811,6 @@ function load(dynamicBinaryPath, dynamicAtlasPath) {
 	// User Option to skip Intro Animation
 	if (introAnimation) {
 		spineData.state.addAnimation(0, 'Start_Idle_01', false);
-
-		if (mouseOptions.voicelines) {
-			let track = new Audio(`./assets/audio/${CHARACTER}_memoriallobby_0.ogg`);
-			track.volume = volume;
-			setTimeout(function () {
-				track.play();
-			}, 11500);
-		}
 	}
 
 	spineData.state.addAnimation(0, 'Idle_01', true, 0);
@@ -873,6 +904,7 @@ function render() {
         let state = spineData.state;
         let premultipliedAlpha = spineData.premultipliedAlpha;
         state.update(delta);
+        updateIdleAnimation(state, skeleton, delta);
         state.apply(skeleton);
         const pointX = TPoint.x;
         const pointY = TPoint.y;
