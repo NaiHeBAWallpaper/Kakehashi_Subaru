@@ -1,3 +1,5 @@
+![Kakehashi Subaru wallpaper preview](assets/loading.jpg)
+
 # Kakehashi Subaru
 
 A Blue Archive web wallpaper for Wallpaper Engine.
